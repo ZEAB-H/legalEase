@@ -1,0 +1,108 @@
+version: "3.8"
+
+services:
+  # MongoDB for document and metadata storage
+  mongodb:
+    image: mongo:5.0
+    container_name: legalease_mongodb
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - legalease_network
+
+  # Redis for caching and Celery broker
+  redis:
+    image: redis:7-alpine
+    container_name: legalease_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - legalease_network
+
+  # Backend API service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: legalease_backend
+    restart: always
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/legalease?authSource=admin
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - legalease_network
+
+  # Frontend web application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: legalease_frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - legalease_network
+
+  # ML Service (if self-hosting models)
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    container_name: legalease_ml_service
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - MODEL_NAME=bert-base-uncased
+    volumes:
+      - ./ml-service:/app
+    networks:
+      - legalease_network
+
+  # Celery worker for background tasks
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: legalease_worker
+    restart: always
+    command: celery -A app.worker worker --loglevel=info
+    environment:
+      - FLASK_ENV=development
+      - MONGO_URI=mongodb://admin:password@mongodb:27017/legalease?authSource=admin
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - legalease_network
+
+volumes:
+  mongodb_data:
+
+networks:
+  legalease_network:
+    driver: bridge
